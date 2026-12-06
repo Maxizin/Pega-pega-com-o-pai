@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pega-Pega com o Pai</title>
+<style>
+/* VOICE: carinhoso, brincalhão, de família
+   IDEA: o quarto de paredes amarelas da foto vira a arena de um pega-pega entre filho e pai
+   PICTURE: o próprio jogo — vista de cima do quarto, cama com manta xadrez, os dois correndo
+   COLOUR and TYPE: amarelo de parede, turquesa da camisa do pai, preto da camiseta do filho; Fredoka arredondada
+   LAYOUT: título e placar em cima, arena no centro, controles embaixo */
+:root{color-scheme:light;--wall:#f1e39a;--wall2:#e2cf72;--ink:#2b2118;--turq:#2fb8bb;--turq2:#1f8f92;--red:#b9473e;--muted:#6b5a3e}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--wall);color:var(--ink);font:16px/1.5 "Fredoka",system-ui,sans-serif;overflow-x:clip;display:flex;flex-direction:column;align-items:center;min-height:100vh;
+ background-image:repeating-linear-gradient(90deg,transparent 0 46px,rgba(160,130,40,.06) 46px 48px)}
+header{width:min(100% - 16px,960px);padding:14px 4px 8px;display:flex;align-items:flex-end;justify-content:space-between;gap:10px 16px;flex-wrap:wrap}
+h1{margin:0;font-size:clamp(28px,6vw,44px);line-height:1.05;font-weight:700;color:var(--ink)}
+h1 span{color:var(--turq2)}
+.hud{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.chip{background:#fff8d6;border:2px solid var(--wall2);border-radius:999px;padding:4px 12px;font-weight:600;font-size:15px;white-space:nowrap}
+.chip b{font-weight:700}
+.chip.role{background:var(--ink);color:#fff;border-color:var(--ink)}
+.chip.role.chase{background:var(--turq2);border-color:var(--turq2)}
+.stage{position:relative;width:min(100% - 16px,960px,calc((100vh - 170px) * 1.6));aspect-ratio:8/5;border-radius:22px;overflow:hidden;box-shadow:0 0 0 4px var(--ink),0 18px 40px rgba(80,60,10,.35);touch-action:none;user-select:none;-webkit-user-select:none;flex:none;background:#efe9dc}
+@supports (height:100dvh){.stage{width:min(100% - 16px,960px,calc((100dvh - 170px) * 1.6))}}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.ov{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(43,33,24,.55)}
+.ov[hidden]{display:none}
+.card{background:#fffbe6;border:3px solid var(--ink);border-radius:20px;padding:20px 22px;max-width:440px;text-align:center;box-shadow:0 8px 0 var(--ink)}
+.card h2{margin:0 0 6px;font-size:clamp(26px,5vw,36px);line-height:1.05;font-weight:700}
+.card p{margin:0 0 12px;font-size:16px}
+.card .score{font-size:44px;font-weight:700;line-height:1;margin:6px 0 10px}
+.card .score .k{color:var(--ink)}.card .score .d{color:var(--turq2)}
+.card .small{font-size:14px;color:var(--muted);margin-top:10px}
+.row{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+button{font:700 17px/1 "Fredoka",system-ui,sans-serif;border:3px solid var(--ink);border-radius:14px;cursor:pointer;min-height:46px;padding:10px 20px;background:var(--turq);color:#fff;box-shadow:0 4px 0 var(--ink)}
+button:active{transform:translateY(3px);box-shadow:0 1px 0 var(--ink)}
+button:focus-visible{outline:3px solid var(--red);outline-offset:3px}
+button.alt{background:#fff;color:var(--ink)}
+button.small{min-height:40px;padding:6px 14px;font-size:15px}
+.legend{display:flex;gap:14px;justify-content:center;flex-wrap:wrap;font-size:15px;margin:2px 0 14px}
+.legend i{display:inline-block;width:14px;height:14px;border-radius:50%;margin-right:6px;vertical-align:-2px;border:2px solid var(--ink)}
+footer{width:min(100% - 16px,960px);padding:10px 4px 22px;color:var(--muted);font-size:15px;display:flex;justify-content:space-between;gap:8px 16px;flex-wrap:wrap}
+footer b{color:var(--ink)}
+@media(max-width:600px){header{align-items:flex-start}.chip{font-size:14px;padding:3px 10px}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Pega-Pega com o <span>Pai</span></h1>
+  <div class="hud" aria-live="polite">
+    <span class="chip" id="hRound">Rodada <b>1</b>/5</span>
+    <span class="chip role" id="hRole">Fuja!</span>
+    <span class="chip" id="hTime"><b>20</b> s</span>
+    <span class="chip" id="hScore">Você <b>0</b> × <b>0</b> Pai</span>
+  </div>
+</header>
+
+<div class="stage" id="stage">
+  <canvas id="cv" aria-label="Arena do pega-pega: o quarto de paredes amarelas"></canvas>
+  <div class="ov" id="ov"><div class="card" id="card"></div></div>
+</div>
+
+<footer>
+  <span>Mexa com <b>setas</b> ou <b>WASD</b>; no celular, <b>arraste o dedo</b> na tela. <b>P</b> pausa.</span>
+  <span>Histórico: <b id="hist">Você 0 × 0 Pai</b> <button class="alt small" id="mute" aria-pressed="false">Som: ligado</button></span>
+</footer>
+
+<script>
+{
+const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+const stage = document.getElementById('stage'), ov = document.getElementById('ov'), card = document.getElementById('card');
+const W = 800, H = 500, WALL = 26, TAU = Math.PI * 2, ROUNDS = 5, ROUND_TIME = 20;
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function fit() { const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio || 1, 2); cv.width = Math.max(1, Math.round(r.width * d)); cv.height = Math.max(1, Math.round(r.height * d)); }
+const ro = new ResizeObserver(fit); ro.observe(cv);
+
+/* ---------- histórico ---------- */
+let hist = { kid: 0, dad: 0 };
+try { const s = JSON.parse(localStorage.getItem('pegapega-hist') || 'null'); if (s) hist = s; } catch (e) {}
+function showHist() { document.getElementById('hist').textContent = `Você ${hist.kid} × ${hist.dad} Pai`; }
+showHist();
+
+/* ---------- som ---------- */
+let ac = null, muted = false;
+function audio() { if (!ac) { try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} } if (ac && ac.state === 'suspended') ac.resume().catch(() => {}); }
+function beep(f, d, type, vol, delay) {
+  if (!ac || muted) return;
+  const t = ac.currentTime + (delay || 0), o = ac.createOscillator(), g = ac.createGain();
+  o.type = type || 'triangle'; o.frequency.setValueAtTime(f, t);
+  g.gain.setValueAtTime(vol || 0.07, t); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+  o.connect(g).connect(ac.destination); o.start(t); o.stop(t + d + 0.02);
+}
+const muteBtn = document.getElementById('mute');
+muteBtn.addEventListener('click', () => { muted = !muted; muteBtn.textContent = 'Som: ' + (muted ? 'desligado' : 'ligado'); muteBtn.setAttribute('aria-pressed', muted); });
+
+/* ---------- quarto ---------- */
+const OBS = [
+  { x: WALL, y: WALL, w: 214, h: 104, k: 'bed' },
+  { x: 560, y: WALL, w: W - WALL - 560, h: 64, k: 'sofa' },
+  { x: 340, y: 205, w: 120, h: 74, k: 'table' },
+  { x: WALL, y: 362, w: 98, h: H - WALL - 362, k: 'clothes' },
+  { x: 700, y: 400, w: W - WALL - 700, h: H - WALL - 400, k: 'plant' }
+];
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+function blocked(x, y, r) {
+  if (x < WALL + r || x > W - WALL - r || y < WALL + r || y > H - WALL - r) return true;
+  for (const o of OBS) { const cx = clamp(x, o.x, o.x + o.w), cy = clamp(y, o.y, o.y + o.h); if ((x - cx) ** 2 + (y - cy) ** 2 < r * r) return true; }
+  return false;
+}
+function freeSpot(r) { for (let i = 0; i < 200; i++) { const x = WALL + r + Math.random() * (W - 2 * WALL - 2 * r), y = WALL + r + Math.random() * (H - 2 * WALL - 2 * r); if (!blocked(x, y, r + 6)) return { x, y }; } return { x: W / 2, y: H - 80 }; }
+
+/* ---------- estado ---------- */
+let state = 'menu', time = 0, round = 1, role = 'flee', left = ROUND_TIME, count = 0, after = 0, score = { kid: 0, dad: 0 }, msg = '';
+let parts = [], pop = null, popT = 4, heartT = 0;
+const kid = { x: 150, y: 300, r: 15, dir: { x: 1, y: 0 }, phase: 0, moving: false, boost: 0, face: 1 };
+const dad = { x: 650, y: 280, r: 16, dir: { x: -1, y: 0 }, phase: 0, moving: false, face: -1, mode: 'run', modeT: 2, say: '', sayT: 0, nextSay: 2 };
+const keys = {};
+let joy = null;
+
+const SAY_CHASE = ['Vem cá!', 'Te pego!', 'Já era!', 'Não adianta correr!', 'Olha o abraço chegando!'];
+const SAY_FLEE = ['Não me pega!', 'Tô velho, mas sou rápido!', 'Pega se for capaz!', 'Opa, quase!', 'Hoje não!'];
+
+function updateHud() {
+  document.getElementById('hRound').innerHTML = `Rodada <b>${round}</b>/${ROUNDS}`;
+  const hr = document.getElementById('hRole');
+  hr.textContent = role === 'flee' ? 'Fuja do pai!' : 'Pegue o pai!';
+  hr.className = 'chip role' + (role === 'chase' ? ' chase' : '');
+  document.getElementById('hTime').innerHTML = `<b>${Math.ceil(left)}</b> s`;
+  document.getElementById('hScore').innerHTML = `Você <b>${score.kid}</b> × <b>${score.dad}</b> Pai`;
+}
+
+function show(html) { card.innerHTML = html; ov.hidden = false; const b = card.querySelector('button'); if (b) b.focus({ preventScroll: true }); }
+
+function menu() {
+  state = 'menu';
+  show(`<h2>Pega-Pega com o Pai</h2>
+    <p>São ${ROUNDS} rodadas de ${ROUND_TIME} segundos. Nas ímpares você <b>foge</b>; nas pares, você <b>pega</b>.</p>
+    <div class="legend"><span><i style="background:#1d1d22"></i>você (filho)</span><span><i style="background:#2fb8bb"></i>o pai</span><span><i style="background:#ff9f43"></i>picolé: corre mais</span></div>
+    <div class="row"><button data-act="start">Começar</button></div>
+    <div class="small">O pai dá umas arrancadas, mas depois precisa parar pra tomar fôlego.</div>`);
+}
+
+function start() { audio(); score = { kid: 0, dad: 0 }; round = 1; startRound(); }
+
+function startRound() {
+  role = round % 2 === 1 ? 'flee' : 'chase';
+  Object.assign(kid, { x: 140, y: 290, boost: 0, dir: { x: 1, y: 0 }, face: 1 });
+  Object.assign(dad, { x: 660, y: 260, dir: { x: -1, y: 0 }, face: -1, mode: 'run', modeT: 2, say: role === 'flee' ? 'Lá vou eu!' : 'Me pega, filhão!', sayT: 1.8, nextSay: 4 });
+  left = ROUND_TIME; count = 3; pop = null; popT = 4; parts = [];
+  state = 'count'; ov.hidden = true; updateHud();
+  beep(520, 0.12);
+}
+
+function endRound(kidWins, text) {
+  if (kidWins) score.kid++; else score.dad++;
+  msg = text; after = 1.9; state = 'after'; updateHud();
+  if (kidWins) { beep(660, 0.1); beep(880, 0.1, 'triangle', 0.07, 0.1); beep(1180, 0.18, 'triangle', 0.07, 0.2); }
+  else { beep(440, 0.15); beep(330, 0.25, 'triangle', 0.07, 0.15); }
+}
+
+function nextAfterRound() {
+  if (round >= ROUNDS) return gameOver();
+  round++;
+  show(`<h2>${score.kid > score.dad ? 'Você está na frente!' : score.kid < score.dad ? 'O pai está na frente!' : 'Empatado!'}</h2>
+    <div class="score"><span class="k">${score.kid}</span> × <span class="d">${score.dad}</span></div>
+    <p>Rodada ${round}: ${round % 2 === 1 ? '<b>fuja</b> do pai!' : 'agora é <b>você que pega</b>!'}</p>
+    <div class="row"><button data-act="round">Bora!</button></div>`);
+  state = 'between';
+}
+
+function gameOver() {
+  state = 'over';
+  const won = score.kid > score.dad;
+  if (won) hist.kid++; else hist.dad++;
+  try { localStorage.setItem('pegapega-hist', JSON.stringify(hist)); } catch (e) {}
+  showHist();
+  show(`<h2>${won ? 'Você venceu o pai!' : 'O pai ainda é o campeão!'}</h2>
+    <div class="score"><span class="k">${score.kid}</span> × <span class="d">${score.dad}</span></div>
+    <p>${won ? 'Mas ele exige revanche, e um abraço.' : 'Ele comemorou com um abraço de urso.'}</p>
+    <div class="row"><button data-act="start">Jogar de novo</button><button class="alt" data-act="menu">Regras</button></div>`);
+}
+
+function pause() { if (state !== 'play' && state !== 'count') return; state = 'pause'; show(`<h2>Pausado</h2><p>Rodada ${round} de ${ROUNDS}, faltam ${Math.ceil(left)} s.</p><div class="row"><button data-act="resume">Continuar</button></div>`); }
+function resume() { state = count > 0 ? 'count' : 'play'; ov.hidden = true; }
+
+ov.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const a = b.dataset.act;
+  if (a === 'start') start(); else if (a === 'round') { audio(); startRound(); } else if (a === 'resume') resume(); else if (a === 'menu') menu();
+});
+
+/* ---------- movimento e IA ---------- */
+function move(e, dx, dy, speed, dt) {
+  const nx = e.x + dx * speed * dt, ny = e.y + dy * speed * dt;
+  const ox = e.x, oy = e.y;
+  if (!blocked(nx, e.y, e.r)) e.x = nx;
+  if (!blocked(e.x, ny, e.r)) e.y = ny;
+  const moved = Math.hypot(e.x - ox, e.y - oy);
+  e.moving = moved > 0.2;
+  if (e.moving) { e.phase += moved * 0.22; if (Math.abs(dx) > 0.2) e.face = Math.sign(dx); }
+}
+function norm(x, y) { const l = Math.hypot(x, y) || 1; return { x: x / l, y: y / l }; }
+function steer(e, want) {
+  let best = want, bs = -1e9;
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * TAU, dx = Math.cos(a), dy = Math.sin(a);
+    let s = dx * want.x + dy * want.y + 0.3 * (dx * e.dir.x + dy * e.dir.y);
+    if (blocked(e.x + dx * 22, e.y + dy * 22, e.r)) s -= 3;
+    else if (blocked(e.x + dx * 50, e.y + dy * 50, e.r)) s -= 1.2;
+    if (s > bs) { bs = s; best = { x: dx, y: dy }; }
+  }
+  e.dir = norm(e.dir.x * 0.45 + best.x * 0.55, e.dir.y * 0.45 + best.y * 0.55);
+  return e.dir;
+}
+function kidInput() {
+  let x = 0, y = 0;
+  if (keys.left) x -= 1; if (keys.right) x += 1; if (keys.up) y -= 1; if (keys.down) y += 1;
+  if (x || y) { const n = norm(x, y); return n; }
+  if (joy) { const dx = joy.x - joy.ox, dy = joy.y - joy.oy, l = Math.hypot(dx, dy); if (l > 8) { const k = Math.min(1, l / 45); return { x: (dx / l) * k, y: (dy / l) * k }; } }
+  return { x: 0, y: 0 };
+}
+
+function dadThink(dt) {
+  dad.modeT -= dt;
+  if (dad.modeT <= 0) {
+    if (role === 'chase' || role === 'flee') {
+      if (dad.mode === 'run') { dad.mode = role === 'flee' ? 'sprint' : 'sprint'; dad.modeT = role === 'flee' ? 1.4 : 1.2; }
+      else if (dad.mode === 'sprint') { dad.mode = 'tired'; dad.modeT = role === 'flee' ? 0.8 : 1; say('Ufa…', 1); }
+      else { dad.mode = 'run'; dad.modeT = 1.6 + Math.random() * 1.4; }
+    }
+  }
+  dad.nextSay -= dt;
+  if (dad.nextSay <= 0 && dad.mode !== 'tired') { say(role === 'flee' ? pick(SAY_CHASE) : pick(SAY_FLEE), 1.5); dad.nextSay = 3.5 + Math.random() * 3; }
+  if (dad.sayT > 0) dad.sayT -= dt;
+
+  let want, speed;
+  if (role === 'flee') { // pai pega
+    const px = kid.x + (kid.vx || 0) * 0.35, py = kid.y + (kid.vy || 0) * 0.35;
+    want = norm(px - dad.x, py - dad.y);
+    const base = 158 + round * 6;
+    speed = dad.mode === 'sprint' ? base + 62 : dad.mode === 'tired' ? base * 0.5 : base;
+  } else { // pai foge
+    const d = Math.hypot(dad.x - kid.x, dad.y - kid.y) || 1;
+    let ax = (dad.x - kid.x) / d, ay = (dad.y - kid.y) / d;
+    const m = 120;
+    if (dad.x - WALL < m) ax += (m - (dad.x - WALL)) / m * 1.4;
+    if (W - WALL - dad.x < m) ax -= (m - (W - WALL - dad.x)) / m * 1.4;
+    if (dad.y - WALL < m) ay += (m - (dad.y - WALL)) / m * 1.4;
+    if (H - WALL - dad.y < m) ay -= (m - (H - WALL - dad.y)) / m * 1.4;
+    ax += (W / 2 - dad.x) / W * 0.3; ay += (H / 2 - dad.y) / H * 0.3;
+    want = norm(ax, ay);
+    const base = 168 + round * 4;
+    speed = dad.mode === 'sprint' ? base + 30 : dad.mode === 'tired' ? base * 0.55 : base;
+    if (d > 260) speed *= 0.8;
+  }
+  const dir = steer(dad, want);
+  move(dad, dir.x, dir.y, speed, dt);
+}
+function say(t, s) { dad.say = t; dad.sayT = s; }
+function pick(a) { return a[Math.floor(Math.random() * a.length)]; }
+
+function burst(x, y, kind, n) { for (let i = 0; i < n; i++) { const a = Math.random() * TAU, s = 40 + Math.random() * 120; parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 40, life: 0.8 + Math.random() * 0.5, kind }); } }
+
+/* ---------- atualização ---------- */
+function update(dt) {
+  time += dt;
+  for (const p of parts) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += (p.kind === 'heart' ? -30 : 200) * dt; p.life -= dt; }
+  parts = parts.filter(p => p.life > 0);
+
+  if (state === 'count') {
+    const before = Math.ceil(count); count -= dt;
+    if (Math.ceil(count) !== before && count > 0) beep(520, 0.1);
+    if (count <= 0) { count = 0; state = 'play'; beep(880, 0.18); }
+    return;
+  }
+  if (state === 'after') {
+    after -= dt;
+    if (msg.hug) { heartT -= dt; if (heartT <= 0) { heartT = 0.18; burst((kid.x + dad.x) / 2, Math.min(kid.y, dad.y) - 50, 'heart', 1); } }
+    if (after <= 0) nextAfterRound();
+    return;
+  }
+  if (state !== 'play') return;
+
+  left -= dt;
+  kid.boost = Math.max(0, kid.boost - dt);
+  const inp = kidInput();
+  const sp = kid.boost > 0 ? 285 : 205;
+  const ox = kid.x, oy = kid.y;
+  move(kid, inp.x, inp.y, sp, dt);
+  kid.vx = (kid.x - ox) / dt; kid.vy = (kid.y - oy) / dt;
+  if (inp.x || inp.y) kid.dir = norm(inp.x, inp.y);
+
+  dadThink(dt);
+
+  popT -= dt;
+  if (!pop && popT <= 0) { pop = Object.assign(freeSpot(14), { t: 6 }); }
+  if (pop) {
+    pop.t -= dt;
+    if (Math.hypot(pop.x - kid.x, pop.y - kid.y) < 26) { kid.boost = 3; burst(pop.x, pop.y - 10, 'star', 12); beep(990, 0.08); beep(1320, 0.12, 'triangle', 0.07, 0.07); pop = null; popT = 5 + Math.random() * 3; }
+    else if (pop.t <= 0) { pop = null; popT = 3 + Math.random() * 3; }
+  }
+
+  const caught = Math.hypot(kid.x - dad.x, kid.y - dad.y) < kid.r + dad.r;
+  if (caught) {
+    if (role === 'flee') { endRound(false, { t: 'O pai te pegou! Abraço de urso!', hug: true }); say('Peguei!', 1.9); }
+    else { endRound(true, { t: 'Você pegou o pai!', hug: true }); say('Ah, não acredito!', 1.9); burst(dad.x, dad.y - 40, 'star', 16); }
+    return;
+  }
+  if (left <= 0) {
+    left = 0;
+    if (role === 'flee') { endRound(true, { t: 'Você escapou do pai!' }); say('Cansei…', 1.9); }
+    else { endRound(false, { t: 'O pai escapou!' }); say('Ninguém me pega!', 1.9); }
+  }
+  updateHud();
+}
+
+/* ---------- desenho ---------- */
+function el(x, y, rx, ry) { ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, TAU); ctx.fill(); }
+function rr(x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
+
+function drawRoom() {
+  ctx.fillStyle = '#efe9dc'; ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = '#e0d7c4'; ctx.lineWidth = 2;
+  for (let x = WALL; x < W; x += 50) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+  for (let y = WALL; y < H; y += 50) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+  ctx.fillStyle = 'rgba(47,184,187,.16)'; rr(300, 175, 200, 134, 22); ctx.fill();
+  ctx.strokeStyle = 'rgba(31,143,146,.35)'; ctx.lineWidth = 3; rr(308, 183, 184, 118, 18); ctx.stroke();
+  ctx.fillStyle = '#ecd981';
+  ctx.fillRect(0, 0, W, WALL); ctx.fillRect(0, H - WALL, W, WALL); ctx.fillRect(0, 0, WALL, H); ctx.fillRect(W - WALL, 0, WALL, H);
+  ctx.fillStyle = '#d6c062';
+  ctx.fillRect(WALL, WALL - 5, W - 2 * WALL, 5); ctx.fillRect(WALL - 5, WALL, 5, H - 2 * WALL);
+  ctx.fillRect(W - WALL, WALL, 5, H - 2 * WALL); ctx.fillRect(WALL, H - WALL, W - 2 * WALL, 5);
+  ctx.fillStyle = '#9fd6e8'; ctx.fillRect(330, 4, 140, WALL - 9);
+  ctx.fillStyle = '#fff'; ctx.fillRect(398, 4, 4, WALL - 9);
+  ctx.fillStyle = '#8b6b4f'; ctx.fillRect(300, H - WALL + 5, 90, WALL - 5);
+}
+
+function drawObs(o) {
+  const { x, y, w, h } = o;
+  ctx.fillStyle = 'rgba(80,60,20,.16)'; rr(x + 4, y + 6, w, h, 10); ctx.fill();
+  if (o.k === 'bed') {
+    ctx.fillStyle = '#8b6b4f'; rr(x, y, w, h, 10); ctx.fill();
+    ctx.fillStyle = '#f3eee4'; rr(x + 6, y + 6, w - 12, h - 12, 8); ctx.fill();
+    ctx.fillStyle = '#fff'; rr(x + 12, y + 14, 40, h - 28, 10); ctx.fill();
+    ctx.save(); rr(x + 64, y + 6, w - 70, h - 12, 8); ctx.clip();
+    ctx.fillStyle = '#e8dcc6'; ctx.fillRect(x + 64, y, w, h);
+    for (let i = 0; i < 12; i++) for (let j = 0; j < 7; j++) {
+      const cx = x + 64 + i * 14, cy = y + 6 + j * 14;
+      ctx.fillStyle = (i + j) % 3 === 0 ? '#b9473e' : (i % 2 === 0 ? 'rgba(120,115,110,.55)' : 'rgba(185,71,62,.25)');
+      ctx.fillRect(cx, cy, 10, 10);
+    }
+    ctx.restore();
+  } else if (o.k === 'sofa') {
+    ctx.fillStyle = '#4b4c57'; rr(x, y, w, h, 12); ctx.fill();
+    ctx.fillStyle = '#3a3b44'; rr(x + 4, y + 2, w - 8, 18, 8); ctx.fill();
+    ctx.fillStyle = '#5a5b67';
+    const n = 3, cw = (w - 20) / n;
+    for (let i = 0; i < n; i++) { rr(x + 10 + i * cw, y + 24, cw - 6, h - 32, 8); ctx.fill(); }
+    ctx.fillStyle = '#2b2b31'; rr(x + 20, y + 30, 36, 20, 6); ctx.fill();
+  } else if (o.k === 'table') {
+    ctx.fillStyle = '#a77a50'; rr(x, y, w, h, 12); ctx.fill();
+    ctx.fillStyle = '#bf9065'; rr(x + 5, y + 5, w - 10, h - 10, 9); ctx.fill();
+    ctx.fillStyle = '#fff'; el(x + 36, y + 38, 16, 12);
+    ctx.fillStyle = '#d89a46'; el(x + 84, y + 36, 11, 11);
+    ctx.fillStyle = '#5a3a1e';
+    [[-4, -4], [4, -2], [-2, 4], [5, 5], [0, 0]].forEach(([a, b]) => el(x + 84 + a, y + 36 + b, 1.8, 1.4));
+    ctx.fillStyle = '#c9c4ba'; el(x + 84, y + 36, 5, 5);
+  } else if (o.k === 'clothes') {
+    const blobs = [['#d8cdb8', 30, 30, 30, 24], ['#2d2a2a', 62, 40, 26, 20], ['#7a5a40', 40, 66, 30, 22], ['#a9a08e', 70, 80, 22, 18], ['#e8e2d4', 28, 96, 22, 14]];
+    for (const [c, a, b, rx, ry] of blobs) { ctx.fillStyle = c; el(x + a, y + b, rx, ry); }
+  } else if (o.k === 'plant') {
+    const cx = x + w / 2, cy = y + h / 2;
+    ctx.fillStyle = '#c4683f'; el(cx, cy, 26, 26);
+    ctx.fillStyle = '#a5532f'; el(cx, cy, 20, 20);
+    for (let i = 0; i < 7; i++) { const a = i / 7 * TAU; ctx.save(); ctx.translate(cx, cy); ctx.rotate(a); ctx.fillStyle = i % 2 ? '#4f9a4a' : '#6cb85e'; el(16, 0, 18, 7); ctx.restore(); }
+    ctx.fillStyle = '#3e7e3a'; el(cx, cy, 7, 7);
+  }
+}
+
+function drawPop() {
+  if (!pop) return;
+  const bob = Math.sin(time * 5) * 2, x = pop.x, y = pop.y + bob;
+  if (pop.t < 1.5 && Math.floor(time * 8) % 2) return;
+  ctx.fillStyle = 'rgba(80,60,20,.2)'; el(x, pop.y + 10, 9, 3);
+  ctx.fillStyle = '#d9b27c'; ctx.fillRect(x - 2, y - 2, 4, 12);
+  ctx.fillStyle = '#ff9f43'; rr(x - 8, y - 24, 16, 24, 7); ctx.fill();
+  ctx.fillStyle = '#ff6b8a'; rr(x - 8, y - 24, 16, 9, 7); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,.6)'; ctx.fillRect(x - 5, y - 19, 3, 14);
+}
+
+function drawPerson(e, who) {
+  const isKid = who === 'kid';
+  const bob = e.moving ? Math.abs(Math.sin(e.phase)) * -2 : 0, sw = e.moving ? Math.sin(e.phase) : 0;
+  const skin = isKid ? '#c58a5e' : '#c99470', fx = e.face * 2.5;
+  ctx.save(); ctx.translate(e.x, e.y);
+  if (isKid && e.boost > 0) { ctx.fillStyle = 'rgba(255,159,67,.35)'; el(0, -24, 24, 34); }
+  ctx.fillStyle = 'rgba(60,40,20,.25)'; el(0, 3, 15, 6);
+  ctx.fillStyle = isKid ? '#41608f' : '#e8e2d4';
+  rr(-9, -17 + bob, 8, 15 + sw * 2, 3); ctx.fill(); rr(1, -17 + bob, 8, 15 - sw * 2, 3); ctx.fill();
+  if (!isKid) { ctx.fillStyle = skin; rr(-8, -6 + sw * 2, 6, 5, 2); ctx.fill(); rr(2, -6 - sw * 2, 6, 5, 2); ctx.fill(); }
+  ctx.fillStyle = isKid ? '#26262b' : '#6b5a48'; el(-5, 0 + sw * 2, 5, 2.8); el(5, 0 - sw * 2, 5, 2.8);
+  const shirt = isKid ? '#1d1d22' : '#2fb8bb';
+  ctx.fillStyle = shirt; rr(-13, -38 + bob, 26, 24, 9); ctx.fill();
+  if (isKid) { ctx.fillStyle = '#6e8db8'; ctx.fillRect(-7, -27 + bob, 14, 2); ctx.fillRect(-5, -24 + bob, 10, 1.5); }
+  else { ctx.fillStyle = '#6fd6d8'; ctx.beginPath(); ctx.moveTo(-6, -38 + bob); ctx.lineTo(0, -31 + bob); ctx.lineTo(6, -38 + bob); ctx.closePath(); ctx.fill(); ctx.fillStyle = '#fff'; el(0, -26 + bob, 1.2, 1.2); el(0, -21 + bob, 1.2, 1.2); }
+  ctx.fillStyle = shirt; el(-14, -31 + bob + sw * 3, 5, 6); el(14, -31 + bob - sw * 3, 5, 6);
+  ctx.fillStyle = skin; el(-15, -24 + bob + sw * 3, 4, 4); el(15, -24 + bob - sw * 3, 4, 4);
+  const hy = -50 + bob;
+  ctx.fillStyle = skin; el(-11, hy + 1, 3, 4); el(11, hy + 1, 3, 4); el(0, hy, 11.5, 12.5);
+  if (isKid) {
+    ctx.fillStyle = '#1c1612'; ctx.beginPath(); ctx.ellipse(0, hy - 4, 12.5, 10, 0, Math.PI, TAU); ctx.fill();
+    el(fx * 1.2, hy - 9, 9, 4);
+  } else {
+    ctx.fillStyle = '#b9b7b1'; ctx.beginPath(); ctx.ellipse(0, hy - 4, 12.5, 9.5, 0, Math.PI, TAU); ctx.fill();
+    ctx.fillStyle = '#8e8c86'; el(-7, hy - 10, 4, 3); el(3, hy - 12, 4, 3); el(9, hy - 7, 3, 3);
+    ctx.fillStyle = '#d4d2cc'; el(-2, hy - 11, 3, 2); el(-10, hy - 5, 2.5, 3);
+  }
+  ctx.fillStyle = '#2b2118';
+  const hugging = state === 'after' && msg.hug;
+  if (isKid) {
+    el(fx - 4, hy + 1, 1.7, 2); el(fx + 4, hy + 1, 1.7, 2);
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(fx, hy + 5, 4.6, 0.12 * Math.PI, 0.88 * Math.PI); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = '#2b2118'; ctx.lineWidth = 1.2; ctx.stroke();
+  } else {
+    ctx.strokeStyle = '#2b2118'; ctx.lineWidth = 1.6; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.arc(fx - 4, hy + 2, 2, Math.PI * 1.1, Math.PI * 1.9); ctx.stroke();
+    ctx.beginPath(); ctx.arc(fx + 4, hy + 2, 2, Math.PI * 1.1, Math.PI * 1.9); ctx.stroke();
+    ctx.beginPath(); ctx.arc(fx, hy + 4, 4.5, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
+    ctx.strokeStyle = 'rgba(120,70,40,.5)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(fx - 9, hy + 1); ctx.lineTo(fx - 7, hy + 4); ctx.moveTo(fx + 9, hy + 1); ctx.lineTo(fx + 7, hy + 4); ctx.stroke();
+    if (dad.mode === 'tired' && state === 'play') { ctx.fillStyle = '#8fd3f0'; el(fx + 11, hy - 4, 2.2, 3.2); }
+  }
+  if (hugging) { ctx.fillStyle = 'rgba(255,107,138,.55)'; el(fx - 7, hy + 5, 3, 2); el(fx + 7, hy + 5, 3, 2); }
+  ctx.restore();
+}
+
+function drawBubble() {
+  if (dad.sayT <= 0 || !dad.say) return;
+  ctx.font = '600 15px Fredoka, system-ui, sans-serif';
+  const tw = ctx.measureText(dad.say).width + 18, bx = clamp(dad.x - tw / 2, 6, W - tw - 6), by = Math.max(6, dad.y - 100);
+  ctx.globalAlpha = Math.min(1, dad.sayT * 3);
+  ctx.fillStyle = '#fff'; ctx.strokeStyle = '#2b2118'; ctx.lineWidth = 2.5;
+  rr(bx, by, tw, 28, 12); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(clamp(dad.x - 6, bx + 10, bx + tw - 20), by + 27); ctx.lineTo(clamp(dad.x, bx + 14, bx + tw - 14), by + 38); ctx.lineTo(clamp(dad.x + 6, bx + 18, bx + tw - 8), by + 27); ctx.fill();
+  ctx.fillStyle = '#2b2118'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(dad.say, bx + tw / 2, by + 14.5);
+  ctx.globalAlpha = 1;
+}
+
+function heartPath(x, y, s) { ctx.beginPath(); ctx.moveTo(x, y + s * 0.3); ctx.bezierCurveTo(x, y, x - s * 0.5, y, x - s * 0.5, y + s * 0.3); ctx.bezierCurveTo(x - s * 0.5, y + s * 0.6, x, y + s * 0.8, x, y + s); ctx.bezierCurveTo(x, y + s * 0.8, x + s * 0.5, y + s * 0.6, x + s * 0.5, y + s * 0.3); ctx.bezierCurveTo(x + s * 0.5, y, x, y, x, y + s * 0.3); ctx.fill(); }
+
+function bigText(t, sub) {
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = '700 58px Fredoka, system-ui, sans-serif';
+  ctx.lineWidth = 10; ctx.strokeStyle = '#2b2118'; ctx.strokeText(t, W / 2, H / 2 - 10);
+  ctx.fillStyle = '#fff'; ctx.fillText(t, W / 2, H / 2 - 10);
+  if (sub) { ctx.font = '700 24px Fredoka, system-ui, sans-serif'; ctx.lineWidth = 7; ctx.strokeText(sub, W / 2, H / 2 + 38); ctx.fillStyle = '#ffe27a'; ctx.fillText(sub, W / 2, H / 2 + 38); }
+}
+
+function draw() {
+  ctx.setTransform(cv.width / W, 0, 0, cv.height / H, 0, 0);
+  drawRoom();
+  for (const o of OBS) drawObs(o);
+  drawPop();
+  const ppl = [[kid, 'kid'], [dad, 'dad']].sort((a, b) => a[0].y - b[0].y);
+  for (const [e, w] of ppl) drawPerson(e, w);
+  drawBubble();
+  for (const p of parts) {
+    ctx.globalAlpha = Math.max(0, Math.min(1, p.life));
+    if (p.kind === 'heart') { ctx.fillStyle = '#ff6b8a'; heartPath(p.x, p.y, 14); }
+    else { ctx.fillStyle = '#ffc93c'; ctx.fillRect(p.x - 3, p.y - 3, 6, 6); }
+  }
+  ctx.globalAlpha = 1;
+  if (joy && state === 'play') {
+    const r = cv.getBoundingClientRect(), sx = W / r.width, sy = H / r.height;
+    const ox = (joy.ox - r.left) * sx, oy = (joy.oy - r.top) * sy;
+    let dx = (joy.x - joy.ox) * sx, dy = (joy.y - joy.oy) * sy; const l = Math.hypot(dx, dy), m = 45 * sx;
+    if (l > m) { dx = dx / l * m; dy = dy / l * m; }
+    ctx.fillStyle = 'rgba(43,33,24,.12)'; el(ox, oy, m, m);
+    ctx.fillStyle = 'rgba(43,33,24,.35)'; el(ox + dx, oy + dy, 16, 16);
+  }
+  if (state === 'count') bigText(String(Math.ceil(count)), role === 'flee' ? 'Fuja do pai!' : 'Agora você pega!');
+  if (state === 'after') bigText(msg.t.split('!')[0] + '!', msg.hug && role === 'flee' ? 'Abraço de urso!' : '');
+}
+
+/* ---------- controles ---------- */
+const KEYMAP = { ArrowLeft: 'left', a: 'left', A: 'left', ArrowRight: 'right', d: 'right', D: 'right', ArrowUp: 'up', w: 'up', W: 'up', ArrowDown: 'down', s: 'down', S: 'down' };
+addEventListener('keydown', e => {
+  if (KEYMAP[e.key]) { keys[KEYMAP[e.key]] = true; if (state === 'play' || state === 'count') e.preventDefault(); }
+  else if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') { if (state === 'play' || state === 'count') pause(); else if (state === 'pause') resume(); }
+});
+addEventListener('keyup', e => { if (KEYMAP[e.key]) keys[KEYMAP[e.key]] = false; });
+stage.addEventListener('pointerdown', e => { if (!ov.hidden) return; joy = { id: e.pointerId, ox: e.clientX, oy: e.clientY, x: e.clientX, y: e.clientY }; try { stage.setPointerCapture(e.pointerId); } catch (err) {} });
+stage.addEventListener('pointermove', e => { if (joy && e.pointerId === joy.id) { joy.x = e.clientX; joy.y = e.clientY; } });
+const endJoy = e => { if (joy && e.pointerId === joy.id) joy = null; };
+stage.addEventListener('pointerup', endJoy); stage.addEventListener('pointercancel', endJoy);
+document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+addEventListener('blur', () => { for (const k in keys) keys[k] = false; joy = null; pause(); });
+
+/* ---------- laço ---------- */
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (state !== 'pause') update(dt);
+  draw();
+  requestAnimationFrame(loop);
+}
+menu(); updateHud();
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
